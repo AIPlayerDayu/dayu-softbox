@@ -81,7 +81,7 @@ struct ControlView: View {
                 Text("大羽柔光灯")
                     .font(.system(size: 25, weight: .semibold)).tracking(-0.6)
                 Button(action: showContact) {
-                    Text("联系作者").font(.system(size: 14.4, weight: .medium))
+                    Text("和作者交个朋友").font(.system(size: 14.4, weight: .medium))
                         .foregroundStyle(Theme.muted)
                         .padding(.horizontal, 9).padding(.vertical, 8)
                         .contentShape(Rectangle())

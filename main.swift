@@ -139,7 +139,7 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         addItem("开启全屏柔光灯 / 退出全屏", action: #selector(toggleFullScreen), to: appMenu, key: "f")
         addItem("退出全屏", action: #selector(stopLighting), to: appMenu, key: ".")
         addItem("提词器", action: #selector(toggleTeleprompter), to: appMenu, key: "t")
-        addItem("联系作者", action: #selector(showContact), to: appMenu)
+        addItem("和作者交个朋友", action: #selector(showContact), to: appMenu)
         addItem("恢复背光", action: #selector(restoreBacklight), to: appMenu, key: "B")
         appMenu.addItem(.separator())
         addItem("退出大羽柔光灯", action: #selector(quit), to: appMenu, key: "q")

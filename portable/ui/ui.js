@@ -18,7 +18,7 @@ function toHSV(hex) {
 }
 
 if (role === 'control') {
-  root.innerHTML = '<header><img src="SoftboxMark.svg" alt=""><div class="title-pair"><h1>大羽柔光灯</h1><button class="quiet" data-action="contact">联系作者</button></div><i class="spacer"></i><span id="status"></span><button data-action="update">查看更新</button></header><div class="display-scroll"><div class="displays"></div></div><footer><button class="primary" data-action="full">开启全屏柔光灯</button><button data-action="hide">隐藏软件</button><button data-action="camera">录制视频</button><button data-action="prompt">提词器</button><i class="spacer"></i><button class="quiet" data-action="identify">识别屏幕</button><button class="quiet" data-action="restore">恢复背光</button></footer>';
+  root.innerHTML = '<header><img src="SoftboxMark.svg" alt=""><div class="title-pair"><h1>大羽柔光灯</h1><button class="quiet" data-action="contact">和作者交个朋友</button></div><i class="spacer"></i><span id="status"></span><button data-action="update">查看更新</button></header><div class="display-scroll"><div class="displays"></div></div><footer><button class="primary" data-action="full">开启全屏柔光灯</button><button data-action="hide">隐藏软件</button><button data-action="camera">录制视频</button><button data-action="prompt">提词器</button><i class="spacer"></i><button class="quiet" data-action="identify">识别屏幕</button><button class="quiet" data-action="restore">恢复背光</button></footer>';
   const container = $(root, '.displays');
   const rows = new Map();
   let topology = '';
@@ -65,7 +65,7 @@ if (role === 'control') {
     void check();
   }
   function showContact() {
-    dialog.setAttribute('aria-label', '联系作者');
+    dialog.setAttribute('aria-label', '和作者交个朋友');
     dialog.classList.add('sheet-contact');
     dialog.innerHTML = sheetHeader('◎','联系大羽','微信交流 · 关注「大羽玩AI」') +
       '<div class="contact"><img src="dayu-contact.png" alt="添加大羽微信和关注大羽玩AI公众号的二维码"><nav><button class="featured" data-link="website">个人网站 ↗</button><button data-link="bilibili">B 站 ↗</button><button data-link="github">GitHub ↗</button><button data-link="sound">大羽音效库 ↗</button><button data-link="studio">大羽创作台 ↗</button></nav></div>';
