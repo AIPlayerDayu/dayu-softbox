@@ -1,0 +1,40 @@
+{
+  "name": "dayu-softbox",
+  "productName": "Dayu Softbox",
+  "version": "1.3.0",
+  "description": "Use your displays as studio lights",
+  "main": "main.cjs",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis --x64 --publish never",
+    "package:linux": "electron-builder --linux dir --x64 --publish never"
+  },
+  "build": {
+    "appId": "online.dayuai.display-softbox",
+    "artifactName": "Dayu-Softbox-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "brightness.cjs",
+      "ui/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "category": "AudioVideo",
+      "executableName": "dayu-softbox"
+    }
+  },
+  "devDependencies": {
+    "electron": "39.8.10",
+    "electron-builder": "26.8.1"
+  }
+}
