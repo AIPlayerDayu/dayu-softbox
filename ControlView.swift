@@ -43,37 +43,17 @@ struct ControlView: View {
         .accessibilityHidden(presentation.sheet != nil)
         .overlay {
             if let sheet = presentation.sheet {
-                ZStack {
-                    Color.black.opacity(0.55).contentShape(Rectangle())
-                        .onTapGesture { presentation.sheet = nil }
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            if sheet == .prompter {
-                                Text("提词器").font(.system(size: 18, weight: .semibold))
-                            }
-                            Spacer()
-                            if sheet == .prompter && prompter.isVisible {
-                                Button("收起文字") { prompter.hide() }
-                                    .buttonStyle(DeskButton(kind: .quiet))
-                            }
-                            Button { presentation.sheet = nil } label: {
-                                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
-                                    .frame(width: 26, height: 26)
-                                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
-                            }
-                            .buttonStyle(.plain).accessibilityLabel("关闭")
-                        }
-                        if sheet == .contact {
-                            ContactAuthorView().frame(width: 565, height: 362)
-                        } else {
-                            PrompterEditor(model: prompter)
-                        }
+                GeometryReader { geometry in
+                    let width = min(sheet == .contact ? 572.0 : 680.0, geometry.size.width - 72)
+                    ZStack {
+                        Color.black.opacity(0.63)
+                            .contentShape(Rectangle())
+                            .onTapGesture { presentation.sheet = nil }
+                            .accessibilityHidden(true)
+                        SoftboxSheet(sheet: sheet, prompter: prompter) { presentation.sheet = nil }
+                            .frame(width: width)
                     }
-                    .padding(16)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 13))
-                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Theme.line))
-                    .shadow(color: .black.opacity(0.45), radius: 24, y: 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 }
             }
         }
@@ -151,29 +131,39 @@ struct ControlView: View {
     }
 
     private var footer: some View {
+        GeometryReader { geometry in
+            footerRow(compact: geometry.size.width < 780)
+        }
+        .frame(height: 61)
+        .background(Theme.rail)
+    }
+
+    private func footerRow(compact: Bool) -> some View {
         HStack(spacing: 7) {
             Button(action: toggleFullScreen) {
-                Label(fullScreen ? "退出全屏" : "开启全屏柔光灯", systemImage: fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                toolbarLabel(fullScreen ? "退出全屏" : "开启全屏柔光灯",
+                             icon: fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                             compact: compact)
             }
             .buttonStyle(DeskButton(kind: .primary))
             .disabled(!lighting.hasIncludedDisplays && !fullScreen)
 
-            Button(action: hidePanel) { Label("隐藏软件", systemImage: "eye.slash") }
+            Button(action: hidePanel) { toolbarLabel("隐藏软件", icon: "eye.slash", compact: compact) }
                 .buttonStyle(DeskButton())
                 .help("全屏时点击任一柔光屏可唤回面板")
 
             Button(action: toggleCamera) {
-                Label(camera.isOpen ? "关闭光影预览" : "预览光影效果", systemImage: "video")
+                toolbarLabel(camera.isOpen ? "关闭光影预览" : "预览光影效果", icon: "video", compact: compact)
             }
             .buttonStyle(DeskButton(kind: camera.isOpen ? .active : .neutral))
 
             Button(action: toggleTeleprompter) {
-                Label("提词器", systemImage: "text.alignleft")
+                toolbarLabel("提词器", icon: "text.alignleft", compact: compact)
             }
             .buttonStyle(DeskButton())
 
             Spacer(minLength: 7)
-            if fullScreen {
+            if fullScreen && !compact {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 5) {
                         Text("Esc").font(Theme.mono(10)).padding(.horizontal, 5).padding(.vertical, 3)
@@ -185,10 +175,10 @@ struct ControlView: View {
                 .foregroundStyle(Theme.muted)
                 .padding(.trailing, 5)
             }
-            Button(action: lighting.identify) { Label("识别屏幕", systemImage: "rectangle.on.rectangle") }
+            Button(action: lighting.identify) { toolbarLabel("识别屏幕", icon: "rectangle.on.rectangle", compact: compact) }
                 .buttonStyle(DeskButton(kind: .quiet))
                 .disabled(lighting.displays.isEmpty)
-            Button(action: lighting.restoreHardware) { Label("恢复背光", systemImage: "arrow.counterclockwise") }
+            Button(action: lighting.restoreHardware) { toolbarLabel("恢复背光", icon: "arrow.counterclockwise", compact: compact) }
                 .buttonStyle(DeskButton(kind: .quiet))
                 .help("恢复启动时的硬件背光（⇧⌘B）")
                 .disabled(!lighting.displays.contains {
@@ -196,8 +186,13 @@ struct ControlView: View {
                     return initial != ($0.targetHardware ?? $0.currentHardware)
                 })
         }
-        .padding(.horizontal, 24).padding(.vertical, 13)
-        .background(Theme.rail)
+        .padding(.horizontal, compact ? 20 : 24).padding(.vertical, 13)
+    }
+
+    @ViewBuilder
+    private func toolbarLabel(_ title: String, icon: String, compact: Bool) -> some View {
+        if compact { Text(title).fixedSize() }
+        else { Label(title, systemImage: icon) }
     }
 }
 

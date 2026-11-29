@@ -1,41 +1,137 @@
 import AppKit
 import SwiftUI
 
-struct ContactAuthorView: View {
+struct SoftboxSheet: View {
+    let sheet: ControlSheet
+    @ObservedObject var prompter: Prompter
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Rectangle().fill(SoftboxTheme.line).frame(height: 1)
+            if sheet == .contact {
+                ContactAuthorView()
+            } else {
+                PrompterEditor(model: prompter)
+                Rectangle().fill(SoftboxTheme.line).frame(height: 1)
+                HStack(spacing: 8) {
+                    Image(systemName: "hand.draw")
+                    Text("直接拖动悬浮文字即可移动")
+                    Spacer()
+                    key("空格", "播放或暂停")
+                    key("回车", "回到开头")
+                }
+                .padding(.horizontal, 23).frame(height: 46)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(SoftboxTheme.muted)
+            }
+        }
+        .background(SoftboxTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.14))
+            .allowsHitTesting(false))
+        .shadow(color: .black.opacity(0.58), radius: 26, y: 13)
+        .foregroundStyle(SoftboxTheme.text)
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Image(systemName: sheet == .contact ? "person.crop.circle" : "text.alignleft")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(SoftboxTheme.accentText)
+                .frame(width: 38, height: 38)
+                .background(SoftboxTheme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(SoftboxTheme.accent.opacity(0.22)))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(sheet == .contact ? "联系大羽" : "提词器")
+                    .font(.system(size: 20, weight: .semibold))
+                Text(sheet == .contact ? "微信交流 · 关注「大羽玩AI」" : "修改稿件与样式，悬浮文字实时更新")
+                    .font(.system(size: 11))
+                    .foregroundStyle(SoftboxTheme.muted)
+            }
+            Spacer(minLength: 8)
+            if sheet == .prompter && prompter.isVisible {
+                Button("收起文字") { prompter.hide() }
+                    .buttonStyle(SheetActionStyle())
+            }
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 29, height: 29)
+                    .foregroundStyle(SoftboxTheme.muted)
+                    .background(SoftboxTheme.field, in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭")
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+        .background(SoftboxTheme.rail)
+    }
+
+    private func key(_ value: String, _ action: String) -> some View {
+        HStack(spacing: 5) {
+            Text(value).font(SoftboxTheme.mono(9))
+                .padding(.horizontal, 5).padding(.vertical, 3)
+                .background(SoftboxTheme.field, in: RoundedRectangle(cornerRadius: 4))
+            Text(action)
+        }
+        .fixedSize()
+    }
+}
+
+private struct SheetActionStyle: ButtonStyle {
+    var featured = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11, weight: .medium))
+            .lineLimit(1)
+            .padding(.horizontal, 11)
+            .frame(height: 31)
+            .foregroundStyle(featured ? SoftboxTheme.accentText : SoftboxTheme.text)
+            .background(featured ? SoftboxTheme.accent.opacity(0.11) : SoftboxTheme.field,
+                        in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(
+                featured ? SoftboxTheme.accent.opacity(0.28) : SoftboxTheme.line))
+            .opacity(configuration.isPressed ? 0.70 : 1)
+    }
+}
+
+private struct ContactAuthorView: View {
     private let links = [
         ("个人网站", "https://dayuai.online/"),
-        ("bilibili", "https://space.bilibili.com/271280096"),
+        ("B 站", "https://space.bilibili.com/271280096"),
         ("GitHub", "https://github.com/AIPlayerDayu"),
         ("大羽音效库", "https://sfx.dayuai.online/"),
         ("大羽创作台", "https://studio.dayuai.online/")
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Text("联系大羽").font(.system(size: 25, weight: .semibold))
-            Text("扫码添加微信或关注「大羽玩AI」公众号。")
-                .font(.system(size: 13)).foregroundStyle(SoftboxTheme.muted)
+        VStack(spacing: 15) {
             if let url = Bundle.main.url(forResource: "dayu-contact", withExtension: "png"),
                let image = NSImage(contentsOf: url) {
-                Image(nsImage: image).resizable().scaledToFit()
+                Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .accessibilityLabel("添加大羽微信与关注大羽玩AI公众号的二维码")
+                    .accessibilityLabel("添加大羽微信和关注大羽玩AI公众号的二维码")
             }
             HStack(spacing: 7) {
                 ForEach(links, id: \.0) { link in
                     Link(destination: URL(string: link.1)!) {
-                        Label(link.0, systemImage: "arrow.up.right")
-                            .font(.system(size: 11, weight: .medium))
-                            .padding(.horizontal, 9).padding(.vertical, 7)
-                            .background(SoftboxTheme.field, in: RoundedRectangle(cornerRadius: 6))
+                        HStack(spacing: 5) {
+                            Text(link.0)
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 8, weight: .semibold))
+                        }
                     }
+                    .buttonStyle(SheetActionStyle(featured: link.0 == "个人网站"))
                 }
             }
+            .frame(maxWidth: .infinity)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foregroundStyle(SoftboxTheme.text)
-        .background(SoftboxTheme.canvas)
+        .padding(.horizontal, 23).padding(.vertical, 18)
     }
 }
 
@@ -159,57 +255,82 @@ private final class CaptionPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
-struct PrompterEditor: View {
+private struct PrompterEditor: View {
     @ObservedObject var model: Prompter
 
     var body: some View {
-        HStack(alignment: .top, spacing: 20) {
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: $model.text)
-                    .font(.system(size: 15))
-                    .scrollContentBackground(.hidden)
-                    .accessibilityLabel("口播稿")
-                if model.text.isEmpty {
-                    Text("粘贴或输入口播稿")
-                        .font(.system(size: 15)).foregroundStyle(SoftboxTheme.muted)
-                        .padding(.leading, 5).padding(.top, 5)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
-            }
-            .padding(9).frame(minWidth: 250).frame(height: 254)
-            .background(SoftboxTheme.canvas, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(SoftboxTheme.line))
-
-            VStack(alignment: .leading, spacing: 10) {
+        HStack(alignment: .top, spacing: 18) {
+            VStack(alignment: .leading, spacing: 9) {
                 HStack {
-                    Text("文字颜色").font(.system(size: 12, weight: .semibold))
+                    Text("口播稿")
                     Spacer()
+                    Text("\(model.text.count) 字")
+                        .font(SoftboxTheme.mono(10))
+                        .foregroundStyle(SoftboxTheme.muted)
+                }
+                .font(.system(size: 12, weight: .semibold))
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $model.text)
+                        .font(.system(size: 15))
+                        .scrollContentBackground(.hidden)
+                        .scrollIndicators(.hidden)
+                        .accessibilityLabel("口播稿")
+                    if model.text.isEmpty {
+                        Text("在这里粘贴或输入口播稿。")
+                            .font(.system(size: 14)).foregroundStyle(SoftboxTheme.muted)
+                            .padding(.leading, 5).padding(.top, 5)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+                .padding(11)
+                .frame(height: 242)
+                .background(SoftboxTheme.canvas, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(SoftboxTheme.line))
+            }
+
+            VStack(alignment: .leading, spacing: 11) {
+                HStack(spacing: 6) {
+                    Text("文字颜色").font(.system(size: 12, weight: .semibold))
+                    Spacer(minLength: 0)
+                    Circle().fill(model.color.color).frame(width: 10, height: 10)
+                        .overlay(Circle().strokeBorder(.white.opacity(0.35)))
                     Text(model.color.hex).font(SoftboxTheme.mono(10)).foregroundStyle(SoftboxTheme.muted)
                 }
                 ColorWheel(color: model.color, diameter: 112) { model.color = $0 }
-                HStack(spacing: 7) {
+                    .frame(maxWidth: .infinity)
+                HStack(spacing: 5) {
                     colorChip("黑色", .init(red: 0, green: 0, blue: 0))
                     colorChip("白色", .init())
                     colorChip("暖黄", .init(red: 1, green: 0.82, blue: 0.38))
                 }
+                Rectangle().fill(SoftboxTheme.line).frame(height: 1)
                 HStack(spacing: 6) {
                     Text("字号")
                     Slider(value: $model.size, in: 22...72) { Text("字号") }.labelsHidden()
-                    Text("\(Int(model.size))").monospacedDigit()
+                    Text("\(Int(model.size))").font(SoftboxTheme.mono(10)).frame(width: 19)
                 }
                 Toggle("镜像文字", isOn: $model.mirror).toggleStyle(.checkbox)
             }
             .font(.system(size: 11))
-            .frame(width: 163)
+            .frame(width: 174)
+            .padding(12)
+            .background(SoftboxTheme.rail, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(SoftboxTheme.line))
         }
+        .padding(.horizontal, 23).padding(.vertical, 17)
     }
 
     private func colorChip(_ title: String, _ color: LightSettings) -> some View {
         Button { model.color = color } label: {
-            Circle().fill(color.color).frame(width: 15, height: 15)
-                .overlay(Circle().strokeBorder(.white.opacity(0.35)))
+            HStack(spacing: 4) {
+                Circle().fill(color.color).frame(width: 6, height: 6)
+                    .overlay(Circle().strokeBorder(.white.opacity(0.48)))
+                Text(title).font(.system(size: 10))
+            }
+            .padding(.horizontal, 6).frame(height: 22)
+            .background(SoftboxTheme.field, in: RoundedRectangle(cornerRadius: 4))
         }
-        .buttonStyle(.plain).help(title).accessibilityLabel(title)
+        .buttonStyle(.plain)
     }
 }
 
@@ -343,7 +464,7 @@ private struct PromptReel: NSViewRepresentable {
     static func dismantleNSView(_ view: ReelView, coordinator: ()) { view.stop() }
 }
 final class ReelView: NSScrollView {
-    private let caption = NSTextView()
+    private let caption = DraggableCaptionTextView()
     private var timer: Timer?
     private var lastFrame = 0.0
     private var scrollPosition = 0.0
@@ -423,5 +544,18 @@ final class ReelView: NSScrollView {
             stop()
             onEnd?()
         }
+    }
+}
+
+final class DraggableCaptionTextView: NSTextView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func resetCursorRects() {
+        addCursorRect(visibleRect, cursor: .openHand)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeKey()
+        window?.performDrag(with: event)
     }
 }

@@ -260,6 +260,11 @@ function handler(event, command, input) {
       height:Math.round(Math.min(1000, Math.max(115,input.height))) });
     return;
   }
+  if (command === 'move-prompt' && prompt && owner === prompt && input &&
+      Number.isFinite(input.x) && Number.isFinite(input.y)) {
+    prompt.setPosition(Math.round(input.x), Math.round(input.y));
+    return;
+  }
   if (!control || owner !== control) return;
   const display = displays.find(d => d.id === input?.id);
   if (command === 'color' && display && /^#[0-9A-Fa-f]{6}$/.test(input.color)) {

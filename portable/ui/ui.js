@@ -38,16 +38,23 @@ if (role === 'control') {
       return request(button.dataset.action);
     };
   }
+  function sheetHeader(icon,title,description,extra='') {
+    return '<header class="sheet-heading"><span class="sheet-icon" aria-hidden="true">'+icon+'</span><div><h2>'+title+'</h2><p>'+description+'</p></div><i class="spacer"></i>'+extra+'<button data-close aria-label="关闭">×</button></header>';
+  }
   function showContact() {
     dialog.setAttribute('aria-label', '联系作者');
-    dialog.innerHTML = '<div class="contact"><header><h2>联系大羽</h2><i class="spacer"></i><button data-close aria-label="关闭">×</button></header><span class="muted">扫码添加微信或关注「大羽玩AI」公众号。</span><img src="dayu-contact.png" alt="添加大羽微信与关注大羽玩AI公众号的二维码"><nav><button data-link="website">个人网站 ↗</button><button data-link="bilibili">bilibili ↗</button><button data-link="github">GitHub ↗</button><button data-link="sound">大羽音效库 ↗</button><button data-link="studio">大羽创作台 ↗</button></nav></div>';
+    dialog.classList.add('sheet-contact');
+    dialog.innerHTML = sheetHeader('◎','联系大羽','微信交流 · 关注「大羽玩AI」') +
+      '<div class="contact"><img src="dayu-contact.png" alt="添加大羽微信和关注大羽玩AI公众号的二维码"><nav><button class="featured" data-link="website">个人网站 ↗</button><button data-link="bilibili">B 站 ↗</button><button data-link="github">GitHub ↗</button><button data-link="sound">大羽音效库 ↗</button><button data-link="studio">大羽创作台 ↗</button></nav></div>';
     $(dialog,'[data-close]').onclick=()=>dialog.close();
     for (const button of dialog.querySelectorAll('[data-link]')) button.onclick = () => request('link', button.dataset.link);
     dialog.showModal();
   }
   function showEditor() {
     dialog.setAttribute('aria-label', '提词器');
-    dialog.innerHTML = '<div class="prompt-editor"><header><h2>提词器</h2><i class="spacer"></i><button data-hide-text>收起文字</button><button data-close aria-label="关闭">×</button></header><div class="editor-grid"><textarea placeholder="粘贴或输入口播稿" aria-label="口播稿"></textarea><div class="editor-tools"><div class="backlight"><span>文字颜色</span><output></output></div><div class="tones"><div class="wheel"><i class="marker"></i></div><input class="shade" type="range" min="0" max="100" aria-label="文字色阶"></div><div class="row"><button data-color="#000000">黑色</button><button data-color="#FFFFFF">白色</button><button data-color="#FFD161">暖黄</button></div><label>字号 <input data-size type="range" min="22" max="72"></label><label><input data-mirror type="checkbox"> 镜像文字</label></div></div></div>';
+    dialog.classList.remove('sheet-contact');
+    dialog.innerHTML = sheetHeader('≡','提词器','修改稿件与样式，悬浮文字实时更新','<button data-hide-text>收起文字</button>') +
+      '<div class="editor-grid"><div class="script-field"><label for="script-text">口播稿 <span data-word-count></span></label><textarea id="script-text" placeholder="在这里粘贴或输入口播稿。"></textarea></div><div class="editor-tools"><div class="backlight"><b>文字颜色</b><output></output></div><div class="tones"><div class="wheel"><i class="marker"></i></div><input class="shade" type="range" min="0" max="100" aria-label="文字色阶"></div><div class="row"><button data-color="#000000">黑色</button><button data-color="#FFFFFF">白色</button><button data-color="#FFD161">暖黄</button></div><label class="font-size">字号 <input data-size type="range" min="22" max="72"></label><label><input data-mirror type="checkbox"> 镜像文字</label></div></div><div class="editor-foot"><span>直接拖动悬浮文字即可移动</span><span><kbd>空格</kbd> 播放或暂停</span><span><kbd>回车</kbd> 回到开头</span></div>';
     const options = currentState?.settings.prompt || {};
     const text=$(dialog,'textarea'), size=$(dialog,'[data-size]'), mirror=$(dialog,'[data-mirror]');
     const wheel=$(dialog,'.wheel'), shade=$(dialog,'.shade'), marker=$(wheel,'.marker');
@@ -76,12 +83,17 @@ if (role === 'control') {
     wheel.onpointermove=e=>{ if (wheel.hasPointerCapture(e.pointerId)) point(e); };
     shade.oninput=()=>{ coord.v=Number(shade.value)/100; updateColor(); };
     for (const b of dialog.querySelectorAll('[data-color]')) b.onclick=()=>{ coord=toHSV(b.dataset.color); updateColor(); };
-    text.oninput=()=>request('save-prompt',{text:text.value});
+    const count=()=>{ $(dialog,'[data-word-count]').textContent=Array.from(text.value).length+' 字'; };
+    text.oninput=()=>{ count(); void request('save-prompt',{text:text.value}); };
+    count();
     size.oninput=()=>request('save-prompt',{font:Number(size.value)});
     mirror.onchange=()=>request('save-prompt',{mirror:mirror.checked});
     $(dialog,'[data-close]').onclick=()=>dialog.close();
-    $(dialog,'[data-hide-text]').onclick=()=>request('hide-prompt');
+    const hideText = $(dialog,'[data-hide-text]');
+    hideText.hidden = !currentState?.prompt;
+    hideText.onclick=()=>request('hide-prompt');
     draw(); dialog.showModal();
+    text.focus();
     void request('show-prompt');
   }
   function add(d) {
@@ -147,6 +159,8 @@ if (role === 'control') {
   }
   subscribe(next => {
     currentState = next;
+    const hideText = $(dialog, '[data-hide-text]');
+    if (hideText) hideText.hidden = !next.prompt;
     const signature = next.displays.map(d => d.id + ':' + d.name).join('|');
     if (topology !== signature) {
       topology = signature;
@@ -190,6 +204,23 @@ if (role === 'prompt') {
   speed.oninput=()=>{
     $(root,'output').textContent=speed.value;
     void request('save-prompt',{speed:Number(speed.value)});
+  };
+  let move;
+  reel.onpointerdown=e=>{
+    if (e.button!==0) return;
+    reel.setPointerCapture(e.pointerId);
+    move={x:e.screenX,y:e.screenY,left:window.screenX,top:window.screenY};
+  };
+  reel.onpointermove=e=>{
+    if (!move || !reel.hasPointerCapture(e.pointerId)) return;
+    const dx=e.screenX-move.x, dy=e.screenY-move.y;
+    if (Math.abs(dx)+Math.abs(dy)<2) return;
+    root.classList.add('dragging-caption');
+    void request('move-prompt',{x:move.left+dx,y:move.top+dy});
+  };
+  reel.onlostpointercapture=()=>{
+    move=null;
+    root.classList.remove('dragging-caption');
   };
   let drag;
   resize.onpointerdown=e=>{
