@@ -138,7 +138,10 @@ final class Prompter: ObservableObject {
             panel.hidesOnDeactivate = false
             panel.isReleasedWhenClosed = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-            panel.contentViewController = NSHostingController(rootView: CaptionOverlay(model: self))
+            let hosting = NSHostingController(rootView: CaptionOverlay(model: self))
+            hosting.sizingOptions = [.minSize]
+            panel.contentViewController = hosting
+            panel.setContentSize(NSSize(width: 540, height: 230))
             if panel.setFrameUsingName("DayuSoftboxPrompter"),
                !NSScreen.screens.contains(where: { $0.visibleFrame.intersection(panel.frame).width > 100 }) {
                 panel.setFrameOrigin(NSPoint(x: room.midX - 270, y: room.maxY - panel.frame.height - 23))
