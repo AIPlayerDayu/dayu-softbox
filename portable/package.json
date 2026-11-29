@@ -1,7 +1,7 @@
 {
   "name": "dayu-softbox",
   "productName": "Dayu Softbox",
-  "version": "1.4.1",
+  "version": "1.5.2",
   "description": "Use your displays as studio lights",
   "main": "main.cjs",
   "license": "MIT",
@@ -17,6 +17,8 @@
       "main.cjs",
       "preload.cjs",
       "brightness.cjs",
+      "recording.cjs",
+      "updates.cjs",
       "ui/**/*",
       "package.json"
     ],

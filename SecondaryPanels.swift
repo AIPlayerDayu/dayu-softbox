@@ -14,17 +14,7 @@ struct SoftboxSheet: View {
                 ContactAuthorView()
             } else {
                 PrompterEditor(model: prompter)
-                Rectangle().fill(SoftboxTheme.line).frame(height: 1)
-                HStack(spacing: 8) {
-                    Image(systemName: "hand.draw")
-                    Text("直接拖动悬浮文字即可移动")
-                    Spacer()
-                    key("空格", "播放或暂停")
-                    key("回车", "回到开头")
-                }
-                .padding(.horizontal, 23).frame(height: 46)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(SoftboxTheme.muted)
+
             }
         }
         .background(SoftboxTheme.surface)
@@ -58,8 +48,8 @@ struct SoftboxSheet: View {
             }
             Button(action: close) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .frame(width: 29, height: 29)
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 35, height: 35)
                     .foregroundStyle(SoftboxTheme.muted)
                     .background(SoftboxTheme.field, in: RoundedRectangle(cornerRadius: 7))
             }
@@ -71,15 +61,7 @@ struct SoftboxSheet: View {
         .background(SoftboxTheme.rail)
     }
 
-    private func key(_ value: String, _ action: String) -> some View {
-        HStack(spacing: 5) {
-            Text(value).font(SoftboxTheme.mono(9))
-                .padding(.horizontal, 5).padding(.vertical, 3)
-                .background(SoftboxTheme.field, in: RoundedRectangle(cornerRadius: 4))
-            Text(action)
-        }
-        .fixedSize()
-    }
+
 }
 
 private struct SheetActionStyle: ButtonStyle {
@@ -87,10 +69,10 @@ private struct SheetActionStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 11, weight: .medium))
+            .font(.system(size: 13, weight: .medium))
             .lineLimit(1)
-            .padding(.horizontal, 11)
-            .frame(height: 31)
+            .padding(.horizontal, 13)
+            .frame(height: 37)
             .foregroundStyle(featured ? SoftboxTheme.accentText : SoftboxTheme.text)
             .background(featured ? SoftboxTheme.accent.opacity(0.11) : SoftboxTheme.field,
                         in: RoundedRectangle(cornerRadius: 6))
@@ -135,7 +117,7 @@ private struct ContactAuthorView: View {
     }
 }
 
-enum ControlSheet: Equatable { case contact, prompter }
+enum ControlSheet: Equatable { case contact, prompter, update }
 
 final class ControlPresentation: ObservableObject {
     @Published var sheet: ControlSheet?
@@ -171,6 +153,7 @@ final class Prompter: ObservableObject {
         }
     }
     @Published var playing = false
+    @Published private(set) var manipulating = false
     @Published private(set) var rewind = 0
     @Published private(set) var isVisible = false
 
@@ -229,8 +212,10 @@ final class Prompter: ObservableObject {
             let panel = CaptionPanel(contentRect: NSRect(x: room.midX - 270, y: room.maxY - 253, width: 540, height: 230),
                                      styleMask: [.borderless], backing: .buffered, defer: false)
             panel.isOpaque = false
+            panel.acceptsMouseMovedEvents = true
             panel.backgroundColor = .clear
             panel.hasShadow = false
+            panel.onManipulation = { [weak self] in self?.manipulating = $0 }
             panel.hidesOnDeactivate = false
             panel.isReleasedWhenClosed = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -242,6 +227,11 @@ final class Prompter: ObservableObject {
                !NSScreen.screens.contains(where: { $0.visibleFrame.intersection(panel.frame).width > 100 }) {
                 panel.setFrameOrigin(NSPoint(x: room.midX - 270, y: room.maxY - panel.frame.height - 23))
             }
+            let restored = panel.frame
+            let width = max(restored.width, CaptionCorner.minimum.width)
+            let height = max(restored.height, CaptionCorner.minimum.height)
+            panel.setFrame(NSRect(x: restored.minX, y: restored.maxY - height, width: width, height: height),
+                           display: false)
             panel.setFrameAutosaveName("DayuSoftboxPrompter")
             self.panel = panel
         }
@@ -251,12 +241,121 @@ final class Prompter: ObservableObject {
     }
 }
 
-private final class CaptionPanel: NSPanel {
+enum CaptionCorner: CaseIterable {
+    case topLeft, topRight, bottomLeft, bottomRight
+
+    static let hitSize: CGFloat = 22
+    static let controlsHeight: CGFloat = 48
+    static let minimum = NSSize(width: 310, height: 140)
+
+    var isLeft: Bool { self == .topLeft || self == .bottomLeft }
+    var isTop: Bool { self == .topLeft || self == .topRight }
+
+    var alignment: Alignment {
+        switch self {
+        case .topLeft: .topLeading
+        case .topRight: .topTrailing
+        case .bottomLeft: .bottomLeading
+        case .bottomRight: .bottomTrailing
+        }
+    }
+
+    var cursor: NSCursor {
+        let position: NSCursor.FrameResizePosition = switch self {
+        case .topLeft: .topLeft
+        case .topRight: .topRight
+        case .bottomLeft: .bottomLeft
+        case .bottomRight: .bottomRight
+        }
+        return .frameResize(position: position, directions: .all)
+    }
+
+    static func at(_ point: NSPoint, in size: NSSize) -> CaptionCorner? {
+        guard point.x >= 0, point.y >= 0, point.x <= size.width, point.y <= size.height else { return nil }
+        let left = point.x <= hitSize
+        let right = point.x >= size.width - hitSize
+        let top = point.y >= size.height - hitSize
+        let bottom = point.y <= hitSize
+        if left && top { return .topLeft }
+        if right && top { return .topRight }
+        if left && bottom { return .bottomLeft }
+        if right && bottom { return .bottomRight }
+        return nil
+    }
+
+    func resize(_ start: NSRect, by delta: NSPoint) -> NSRect {
+        let left = isLeft ? min(start.minX + delta.x, start.maxX - Self.minimum.width) : start.minX
+        let right = isLeft ? start.maxX : max(start.maxX + delta.x, start.minX + Self.minimum.width)
+        let bottom = isTop ? start.minY : min(start.minY + delta.y, start.maxY - Self.minimum.height)
+        let top = isTop ? max(start.maxY + delta.y, start.minY + Self.minimum.height) : start.maxY
+        return NSRect(x: left, y: bottom, width: right - left, height: top - bottom)
+    }
+}
+
+final class CaptionPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+    var onManipulation: ((Bool) -> Void)?
+    private var resizeStart: (corner: CaptionCorner, frame: NSRect, pointer: NSPoint)?
+
+    override func sendEvent(_ event: NSEvent) {
+        let point = event.locationInWindow
+        switch event.type {
+        case .leftMouseDown:
+            if let corner = CaptionCorner.at(point, in: frame.size) {
+                makeKey()
+                resizeStart = (corner, frame, NSEvent.mouseLocation)
+                corner.cursor.set()
+                onManipulation?(true)
+                return
+            }
+            if canDrag(at: point) {
+                makeKey()
+                onManipulation?(true)
+                NSCursor.closedHand.push()
+                performDrag(with: event)
+                NSCursor.pop()
+                onManipulation?(false)
+                return
+            }
+        case .leftMouseDragged:
+            if let start = resizeStart {
+                let pointer = NSEvent.mouseLocation
+                let delta = NSPoint(x: pointer.x - start.pointer.x, y: pointer.y - start.pointer.y)
+                setFrame(start.corner.resize(start.frame, by: delta), display: true)
+                return
+            }
+        case .leftMouseUp:
+            if resizeStart != nil {
+                resizeStart = nil
+                onManipulation?(false)
+                updateCursor(at: point)
+                return
+            }
+        case .mouseMoved, .cursorUpdate:
+            super.sendEvent(event)
+            updateCursor(at: point)
+            return
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
+
+    func canDrag(at point: NSPoint) -> Bool {
+        NSRect(origin: .zero, size: frame.size).contains(point) &&
+            point.y > CaptionCorner.controlsHeight && CaptionCorner.at(point, in: frame.size) == nil
+    }
+
+    private func updateCursor(at point: NSPoint) {
+        if let corner = CaptionCorner.at(point, in: frame.size) { corner.cursor.set() }
+        else if canDrag(at: point) { NSCursor.openHand.set() }
+        else { NSCursor.arrow.set() }
+    }
 }
 
 private struct PrompterEditor: View {
     @ObservedObject var model: Prompter
+    @FocusState private var editing: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 18) {
@@ -271,6 +370,8 @@ private struct PrompterEditor: View {
                 .font(.system(size: 12, weight: .semibold))
                 ZStack(alignment: .topLeading) {
                     TextEditor(text: $model.text)
+                        .focused($editing)
+                        .onAppear { editing = true }
                         .font(.system(size: 15))
                         .scrollContentBackground(.hidden)
                         .scrollIndicators(.hidden)
@@ -285,7 +386,7 @@ private struct PrompterEditor: View {
                 .padding(11)
                 .frame(height: 242)
                 .background(SoftboxTheme.canvas, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(SoftboxTheme.line))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(SoftboxTheme.line).allowsHitTesting(false))
             }
 
             VStack(alignment: .leading, spacing: 11) {
@@ -325,9 +426,9 @@ private struct PrompterEditor: View {
             HStack(spacing: 4) {
                 Circle().fill(color.color).frame(width: 6, height: 6)
                     .overlay(Circle().strokeBorder(.white.opacity(0.48)))
-                Text(title).font(.system(size: 10))
+                Text(title).font(.system(size: 12))
             }
-            .padding(.horizontal, 6).frame(height: 22)
+            .padding(.horizontal, 7).frame(height: 27)
             .background(SoftboxTheme.field, in: RoundedRectangle(cornerRadius: 4))
         }
         .buttonStyle(.plain)
@@ -337,58 +438,46 @@ private struct PrompterEditor: View {
 private struct CaptionOverlay: View {
     @ObservedObject var model: Prompter
     @State private var hovered = false
-    @State private var interacting = false
 
     var body: some View {
         ZStack {
-            Color.clear
+            Color.white.opacity(0.008)
             PromptReel(model: model)
                 .scaleEffect(x: model.mirror ? -1 : 1, y: 1)
-                .padding(.top, 14).padding(.bottom, 31)
-            if hovered || interacting {
+                .padding(.top, 8)
+                .padding(.bottom, CaptionCorner.controlsHeight)
+            if hovered || model.manipulating {
                 RoundedRectangle(cornerRadius: 9)
                     .strokeBorder(SoftboxTheme.accent.opacity(0.87), lineWidth: 1)
                     .allowsHitTesting(false)
-                VStack(spacing: 0) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 2).fill(SoftboxTheme.accent)
-                            .frame(width: 28, height: 2)
-                        WindowGrip(resizing: false) { interacting = $0 }
-                    }
-                    .frame(height: 15)
-                    Spacer()
+                ForEach(CaptionCorner.allCases, id: \.self) { corner in
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(SoftboxTheme.accent)
+                        .frame(width: 7, height: 7)
+                        .padding(3)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner.alignment)
+                        .allowsHitTesting(false)
+                }
+                VStack {
+                    Spacer(minLength: 0)
                     HStack(spacing: 8) {
-                        Button { model.togglePlayback() } label: {
-                            Image(systemName: model.playing ? "pause.fill" : "play.fill")
-                                .frame(width: 14)
-                        }
-                        .help("空格键播放或暂停")
-                        .accessibilityLabel(model.playing ? "暂停" : "播放")
-                        Button { model.restart() } label: {
-                            Image(systemName: "backward.end").frame(width: 13)
-                        }
-                        .help("回车键回到开头").accessibilityLabel("回到开头")
+                        captionButton(model.playing ? "pause.fill" : "play.fill",
+                                      title: model.playing ? "暂停" : "播放",
+                                      hint: "空格键播放或暂停", action: model.togglePlayback)
+                        captionButton("backward.end", title: "回到开头",
+                                      hint: "回车键回到开头", action: model.restart)
                         Text("速度")
                         Slider(value: $model.speed, in: 10...140) { Text("滚动速度") }.labelsHidden()
-                        Text("\(Int(model.speed))").font(SoftboxTheme.mono(10)).frame(width: 23)
-                        Button { model.hide() } label: {
-                            Image(systemName: "xmark").frame(width: 12)
-                        }
-                        .help("收起文字").accessibilityLabel("收起文字")
-                        ZStack {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 9))
-                            WindowGrip(resizing: true) { interacting = $0 }
-                        }
-                        .frame(width: 15)
+                        Text("\(Int(model.speed))").font(SoftboxTheme.mono(12)).frame(width: 27)
+                        captionButton("xmark", title: "收起文字",
+                                      hint: "收起文字", action: model.hide)
                     }
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 11))
-                    .padding(.horizontal, 8)
-                    .frame(height: 30)
-                    .background(SoftboxTheme.rail.opacity(0.94), in: RoundedRectangle(cornerRadius: 8))
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 15)
+                    .frame(height: 42)
+                    .background(SoftboxTheme.rail.opacity(0.95), in: RoundedRectangle(cornerRadius: 8))
                 }
-                .padding(2)
+                .padding(.horizontal, 9).padding(.bottom, 4)
             }
         }
         .contentShape(Rectangle())
@@ -396,57 +485,19 @@ private struct CaptionOverlay: View {
         .foregroundStyle(SoftboxTheme.text)
         .environment(\.colorScheme, .dark)
         .tint(SoftboxTheme.accent)
-        .frame(minWidth: 280, minHeight: 115)
+        .frame(minWidth: CaptionCorner.minimum.width, minHeight: CaptionCorner.minimum.height)
     }
-}
 
-private struct WindowGrip: NSViewRepresentable {
-    let resizing: Bool
-    let interaction: (Bool) -> Void
-    func makeNSView(context: Context) -> Grip { Grip(resizing, interaction: interaction) }
-    func updateNSView(_ view: Grip, context: Context) {}
-
-    final class Grip: NSView {
-        private let resizing: Bool
-        private let interaction: (Bool) -> Void
-        private var origin = NSPoint.zero
-        private var frameAtStart = NSRect.zero
-
-        init(_ resizing: Bool, interaction: @escaping (Bool) -> Void) {
-            self.resizing = resizing
-            self.interaction = interaction
-            super.init(frame: .zero)
+    private func captionButton(_ icon: String, title: String, hint: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 34, height: 32)
+                .background(SoftboxTheme.field, in: RoundedRectangle(cornerRadius: 6))
         }
-
-        required init?(coder: NSCoder) { nil }
-
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func resetCursorRects() {
-            addCursorRect(bounds, cursor: resizing ? .crosshair : .openHand)
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            guard let window else { return }
-            interaction(true)
-            if resizing {
-                origin = NSEvent.mouseLocation
-                frameAtStart = window.frame
-            } else {
-                window.performDrag(with: event)
-                interaction(false)
-            }
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            guard resizing, let window else { return }
-            let mouse = NSEvent.mouseLocation
-            let width = max(280, frameAtStart.width + mouse.x - origin.x)
-            let height = max(115, frameAtStart.height - mouse.y + origin.y)
-            window.setFrame(NSRect(x: frameAtStart.minX, y: frameAtStart.maxY - height,
-                                   width: width, height: height), display: true)
-        }
-
-        override func mouseUp(with event: NSEvent) { interaction(false) }
+        .buttonStyle(.plain)
+        .help(hint)
+        .accessibilityLabel(title)
     }
 }
 
@@ -464,7 +515,7 @@ private struct PromptReel: NSViewRepresentable {
     static func dismantleNSView(_ view: ReelView, coordinator: ()) { view.stop() }
 }
 final class ReelView: NSScrollView {
-    private let caption = DraggableCaptionTextView()
+    private let caption = NSTextView()
     private var timer: Timer?
     private var lastFrame = 0.0
     private var scrollPosition = 0.0
@@ -544,18 +595,5 @@ final class ReelView: NSScrollView {
             stop()
             onEnd?()
         }
-    }
-}
-
-final class DraggableCaptionTextView: NSTextView {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: .openHand)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        window?.makeKey()
-        window?.performDrag(with: event)
     }
 }

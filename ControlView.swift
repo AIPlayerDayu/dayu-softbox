@@ -23,6 +23,7 @@ struct ControlView: View {
     @ObservedObject var camera: CameraPreview
     @ObservedObject var presentation: ControlPresentation
     @ObservedObject var prompter: Prompter
+    @State private var hoveringUpdate = false
     let toggleFullScreen: () -> Void
     let hidePanel: () -> Void
     let toggleCamera: () -> Void
@@ -44,20 +45,26 @@ struct ControlView: View {
         .overlay {
             if let sheet = presentation.sheet {
                 GeometryReader { geometry in
-                    let width = min(sheet == .contact ? 572.0 : 680.0, geometry.size.width - 72)
+                    let width = min(sheet == .update ? 388 : sheet == .contact ? 572.0 : 680.0, geometry.size.width - 72)
                     ZStack {
                         Color.black.opacity(0.63)
                             .contentShape(Rectangle())
                             .onTapGesture { presentation.sheet = nil }
                             .accessibilityHidden(true)
-                        SoftboxSheet(sheet: sheet, prompter: prompter) { presentation.sheet = nil }
+                        Group {
+                            if sheet == .update {
+                                UpdateView { presentation.sheet = nil }
+                            } else {
+                                SoftboxSheet(sheet: sheet, prompter: prompter) { presentation.sheet = nil }
+                            }
+                        }
                             .frame(width: width)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 }
             }
         }
-        .frame(minWidth: 650, minHeight: 520)
+        .frame(minWidth: 650, minHeight: 600)
         .foregroundStyle(Theme.text)
         .background(Theme.canvas)
         .environment(\.colorScheme, .dark)
@@ -70,10 +77,17 @@ struct ControlView: View {
                 .frame(width: 39, height: 39)
                 .background(Theme.field, in: RoundedRectangle(cornerRadius: 9))
                 .accessibilityHidden(true)
-            Text("大羽柔光灯")
-                .font(.system(size: 25, weight: .semibold)).tracking(-0.6)
-            Button(action: showContact) { Text("联系作者") }
-                .buttonStyle(DeskButton(kind: .quiet))
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                Text("大羽柔光灯")
+                    .font(.system(size: 25, weight: .semibold)).tracking(-0.6)
+                Button(action: showContact) {
+                    Text("联系作者").font(.system(size: 14.4, weight: .medium))
+                        .foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 9).padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
             Spacer()
             HStack(spacing: 7) {
                 Circle().fill(fullScreen ? Theme.accent : Theme.muted)
@@ -85,6 +99,16 @@ struct ControlView: View {
             Rectangle().fill(Theme.line).frame(width: 1, height: 15).padding(.horizontal, 5)
             Text("\(lighting.displays.count) 块显示器")
                 .font(Theme.mono(11)).foregroundStyle(Theme.muted)
+            Button { presentation.sheet = .update } label: {
+                Text("查看更新")
+                    .font(.system(size: 12))
+                    .foregroundStyle(hoveringUpdate ? Theme.text : Theme.muted.opacity(0.85))
+                    .padding(.horizontal, 7).frame(height: 42)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hoveringUpdate = $0 }
+            .padding(.leading, 5)
         }
         .padding(.horizontal, 26)
         .frame(height: 69)
@@ -103,11 +127,13 @@ struct ControlView: View {
             } else {
                 let count = CGFloat(lighting.displays.count)
                 let width = max(190, floor((geometry.size.width - 48) / count))
+                let compact = width < 220
+                let sceneWidth = min(width - (compact ? 20 : 32), min(410, max(240, (geometry.size.height - 365) * 2.5)))
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
                         ForEach(lighting.displays) { display in
-                            DisplayChannel(lighting: lighting, display: display, compact: width < 220)
-                                .frame(width: width)
+                            DisplayChannel(lighting: lighting, display: display, compact: compact, sceneWidth: sceneWidth)
+                                .frame(width: count == 1 ? min(width, sceneWidth + 32) : width)
                                 .overlay(alignment: .trailing) {
                                     if display.id != lighting.displays.last?.id {
                                         Rectangle().fill(Theme.line)
@@ -119,7 +145,7 @@ struct ControlView: View {
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 13))
                     .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Theme.line))
                     .padding(.horizontal, 24).padding(.vertical, 16)
-                    .frame(minHeight: geometry.size.height)
+                    .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
                 }
                 .scrollBounceBehavior(.basedOnSize)
             }
@@ -134,12 +160,12 @@ struct ControlView: View {
         GeometryReader { geometry in
             footerRow(compact: geometry.size.width < 780)
         }
-        .frame(height: 61)
+        .frame(height: 68)
         .background(Theme.rail)
     }
 
     private func footerRow(compact: Bool) -> some View {
-        HStack(spacing: 7) {
+        HStack(spacing: compact ? 5 : 7) {
             Button(action: toggleFullScreen) {
                 toolbarLabel(fullScreen ? "退出全屏" : "开启全屏柔光灯",
                              icon: fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
@@ -153,7 +179,7 @@ struct ControlView: View {
                 .help("全屏时点击任一柔光屏可唤回面板")
 
             Button(action: toggleCamera) {
-                toolbarLabel(camera.isOpen ? "关闭光影预览" : "预览光影效果", icon: "video", compact: compact)
+                toolbarLabel("录制视频", icon: "video", compact: compact)
             }
             .buttonStyle(DeskButton(kind: camera.isOpen ? .active : .neutral))
 
@@ -186,7 +212,7 @@ struct ControlView: View {
                     return initial != ($0.targetHardware ?? $0.currentHardware)
                 })
         }
-        .padding(.horizontal, compact ? 20 : 24).padding(.vertical, 13)
+        .padding(.horizontal, compact ? 14 : 24).padding(.vertical, 13)
     }
 
     @ViewBuilder
@@ -215,14 +241,15 @@ private struct DeskButton: ButtonStyle {
         case .neutral: Theme.field
         }
         configuration.label
-            .font(.system(size: 12, weight: kind == .primary ? .semibold : .medium))
+            .font(.system(size: 14.4, weight: kind == .primary ? .semibold : .medium))
             .lineLimit(1)
-            .padding(.horizontal, 10).frame(height: 35)
+            .padding(.horizontal, 12).frame(height: 42)
             .foregroundStyle(foreground)
             .background(fill, in: RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(
                 kind == .neutral ? Theme.line : .clear
             ))
+            .contentShape(Rectangle())
             .opacity(enabled ? configuration.isPressed ? 0.72 : 1 : 0.42)
     }
 }
@@ -231,6 +258,7 @@ private struct DisplayChannel: View {
     @ObservedObject var lighting: Lighting
     let display: LightDisplay
     let compact: Bool
+    let sceneWidth: CGFloat
     @State private var hexDraft = ""
     @FocusState private var editingHex: Bool
 
@@ -251,12 +279,19 @@ private struct DisplayChannel: View {
             }
             .padding(.bottom, 13)
 
-            monitor
-                .padding(.bottom, 14)
-            ColorWheel(color: color, diameter: compact ? 124 : 140) { lighting.set($0, for: display.id) }
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, 12)
-                .opacity(included ? 1 : 0.70)
+            VStack(spacing: 0) {
+                lightPass(ambient: Self.ambient, key: Self.keyLight)
+                    .frame(width: sceneWidth, height: sceneWidth / 2.5)
+                    .accessibilityRepresentation { Text("模拟布光，当前灯面颜色 \(color.hex)") }
+                ColorWheel(color: color, diameter: compact ? 124 : 140) { lighting.set($0, for: display.id) }
+                    .opacity(included ? 1 : 0.70)
+                    .shadow(color: .black.opacity(0.30), radius: 3, y: 2)
+                    .padding(.top, compact ? 12 : 20)
+                    .frame(maxWidth: .infinity)
+                    .background { lightPass(ambient: Self.reflectionAmbient, key: Self.reflectionKey) }
+            }
+            .frame(width: sceneWidth)
+            .padding(.bottom, 12)
 
             HStack(spacing: 5) {
                 preset("暖白", .init(red: 1, green: 0.84, blue: 0.68))
@@ -278,8 +313,8 @@ private struct DisplayChannel: View {
             lighting.setIncluded(!included, for: display.id)
         } label: {
             Image(systemName: included ? "checkmark" : "minus")
-                .font(.system(size: 9, weight: .semibold))
-                .frame(width: 21, height: 20)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 26, height: 24)
                 .foregroundStyle(included ? Theme.accentText : Theme.muted)
                 .background(included ? Theme.accent.opacity(0.13) : Theme.field, in: RoundedRectangle(cornerRadius: 5))
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(included ? Theme.accent.opacity(0.30) : Theme.line))
@@ -290,16 +325,27 @@ private struct DisplayChannel: View {
         .help(included ? "取消这块屏幕的全屏柔化资格" : "让这块屏幕参与全屏柔化")
     }
 
-    private var monitor: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8).fill(Theme.canvas)
-            RoundedRectangle(cornerRadius: 5).fill(color.color).padding(5)
-                .opacity(included ? 1 : 0.48)
-            RoundedRectangle(cornerRadius: 8).strokeBorder(lit ? Theme.accent.opacity(0.90) : Theme.line)
+    private func lightPass(ambient: NSImage?, key: NSImage?) -> some View {
+        let backlight = Double(display.targetHardware ?? display.currentHardware ?? 100) / 100
+        // Lift midrange backlight in the photographic preview while preserving black and full output.
+        let level = pow(backlight, 0.62)
+        let tint = Color(.sRGB, red: color.red * level, green: color.green * level,
+                         blue: color.blue * level, opacity: 1)
+        return ZStack {
+            if let ambient, let key {
+                Image(nsImage: ambient).resizable()
+                Image(nsImage: key).resizable().colorMultiply(tint).blendMode(.plusLighter)
+            }
         }
-        .frame(height: 57)
-        .accessibilityLabel("当前灯面颜色 \(color.hex)")
+        .drawingGroup(opaque: true, colorMode: .nonLinear)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
+
+    private static let ambient = Bundle.main.image(forResource: "studio-ambient")
+    private static let keyLight = Bundle.main.image(forResource: "studio-key")
+    private static let reflectionAmbient = Bundle.main.image(forResource: "studio-reflection-ambient")
+    private static let reflectionKey = Bundle.main.image(forResource: "studio-reflection-key")
 
     private var hexField: some View {
         TextField("RGB 十六进制", text: $hexDraft)
@@ -342,10 +388,10 @@ private struct DisplayChannel: View {
                 if !compact {
                     Circle().fill(shade.color).frame(width: 5, height: 5).accessibilityHidden(true)
                 }
-                Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1)
+                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
             }
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 5).frame(height: 23)
+            .padding(.horizontal, compact ? 5 : 6).frame(height: 28)
             .background(color.hex == shade.hex ? Theme.accent.opacity(0.12) : Theme.field, in: RoundedRectangle(cornerRadius: 5))
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(color.hex == shade.hex ? Theme.accent.opacity(0.37) : Theme.line))
         }
@@ -474,7 +520,7 @@ struct ColorWheel: View {
                 marker(color: color.color).offset(y: 1 + (1 - hsv.value) * (diameter - 18))
                     .allowsHitTesting(false)
             }
-            .frame(width: 16, height: diameter)
+            .frame(width: 19, height: diameter)
             .padding(.horizontal, 3)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { event in
@@ -499,7 +545,7 @@ struct ColorWheel: View {
     }
 
     private func marker(color: Color) -> some View {
-        Circle().fill(color).frame(width: 15, height: 15)
+        Circle().fill(color).frame(width: 18, height: 18)
             .overlay(Circle().strokeBorder(.white, lineWidth: 2))
             .shadow(color: .black.opacity(0.65), radius: 1.2, x: 0, y: 1)
     }

@@ -2,6 +2,12 @@
 const { app, BrowserWindow, ipcMain, powerSaveBlocker, screen, session, shell, Menu, Tray } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const RecordingFile = require('./recording.cjs');
+const updates = require('./updates.cjs');
+const recording = new RecordingFile();
+let closeAfterSave = false;
+let quitAfterSave = false;
+let downloadURL;
 const brightness = require('./brightness.cjs');
 
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11');
@@ -107,17 +113,32 @@ function closeExtra(role) {
 }
 
 function extra(role, width, height) {
-  if (extras.has(role)) return closeExtra(role);
+  if (extras.has(role)) { extras.get(role).show(); return; }
   const info = screen.getDisplayMatching(control.getBounds()).workArea;
   const window = makeWindow(role, {
-    width, height, minWidth: role === 'prompt' ? 280 : 320, minHeight: role === 'prompt' ? 115 : 230,
+    width, height, minWidth: role === 'prompt' ? 310 : 320, minHeight: role === 'prompt' ? 140 : 230,
     x: info.x + Math.max(10, Math.round((info.width - width) / 2)),
     y: info.y + (role === 'prompt' ? 15 : 55),
-    title: role === 'prompt' ? '提词文字' : '预览光影效果',
+    title: role === 'prompt' ? '提词文字' : '录制视频',
     ...(role === 'prompt' ? { frame:false, transparent:true, hasShadow:false, skipTaskbar:true,
       resizable:false, backgroundColor:'#00000000' } : {})
   });
   extras.set(role, window);
+  if (role === 'camera') {
+    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen:true });
+    window.on('close', event => {
+      if (!recording.busy) return;
+      event.preventDefault();
+      closeAfterSave = true;
+      send(window, { stopRecording:true });
+    });
+    window.webContents.on('render-process-gone', async () => {
+      if (recording.busy) await recording.finish(false).catch(console.error);
+      closeAfterSave = false;
+      quitAfterSave = false;
+      if (!window.isDestroyed()) window.destroy();
+    });
+  }
   window.on('closed', () => { extras.delete(role); broadcast(); });
   setLevels();
   window.once('ready-to-show', () => role === 'prompt' ? window.showInactive() : window.show());
@@ -223,8 +244,26 @@ function identify() {
   }
 }
 
-function handler(event, command, input) {
+async function handler(event, command, input) {
   const owner = BrowserWindow.fromWebContents(event.sender);
+  if (owner && owner === extras.get('camera')) {
+    if (command === 'record-begin') return recording.begin(input);
+    if (command === 'record-chunk') return recording.append(input);
+    if (command === 'record-finish') {
+      let saved = false;
+      try {
+        await recording.finish(input === true);
+        saved = input === true;
+      } finally {
+        const close = closeAfterSave, quit = quitAfterSave;
+        closeAfterSave = quitAfterSave = false;
+        if (saved && (quit || close)) setImmediate(() => quit ? app.quit() : owner.close());
+      }
+      return;
+    }
+    if (command === 'show-recording') recording.showLast();
+    return;
+  }
   const lamp = [...lamps.entries()].find(([, window]) => window === owner);
   if (command === 'reveal' && lamp) {
     reveal(displays.find(d => d.id === lamp[0]));
@@ -253,11 +292,10 @@ function handler(event, command, input) {
     return;
   }
   if (command === 'resize-prompt' && prompt && owner === prompt && input &&
-      Number.isFinite(input.width) && Number.isFinite(input.height)) {
-    const current = prompt.getBounds();
-    prompt.setBounds({ x:current.x, y:current.y,
-      width:Math.round(Math.min(1600, Math.max(280,input.width))),
-      height:Math.round(Math.min(1000, Math.max(115,input.height))) });
+      [input.x,input.y,input.width,input.height].every(Number.isFinite)) {
+    prompt.setBounds({ x:Math.round(input.x), y:Math.round(input.y),
+      width:Math.round(Math.min(1600, Math.max(310,input.width))),
+      height:Math.round(Math.min(1000, Math.max(140,input.height))) });
     return;
   }
   if (command === 'move-prompt' && prompt && owner === prompt && input &&
@@ -266,6 +304,12 @@ function handler(event, command, input) {
     return;
   }
   if (!control || owner !== control) return;
+  if (command === 'check-update') {
+    const result = await updates.check();
+    downloadURL = result.url;
+    return { version:result.version, message:result.message, available:!!downloadURL, failed:!!result.failed };
+  }
+  if (command === 'download-update' && downloadURL) return shell.openExternal(downloadURL);
   const display = displays.find(d => d.id === input?.id);
   if (command === 'color' && display && /^#[0-9A-Fa-f]{6}$/.test(input.color)) {
     display.color = input.color.toUpperCase();
@@ -283,25 +327,32 @@ function handler(event, command, input) {
     else if (displays.some(d => d.enabled)) { full = true; ensureLamps(); reveal(); }
   }
   if (command === 'hide') {
-    closeExtra('camera');
     control.hide();
     lamps.values().next().value?.focus();
   }
   if (command === 'identify') identify();
   if (command === 'escape' && full) stopLights();
-  if (command === 'camera') extra('camera', 380, 305);
+  if (command === 'camera') extra('camera', 468, 378);
   if (command === 'show-prompt') { promptRequested = true; updatePrompt(); }
 }
 
 app.whenReady().then(async () => {
-  Menu.setApplicationMenu(null);
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{ label:'编辑', submenu:[
+    {role:'undo'}, {role:'redo'}, {type:'separator'}, {role:'cut'}, {role:'copy'}, {role:'paste'}, {role:'selectAll'}
+  ] }]));
+  app.on('before-quit', event => {
+    if (!recording.busy) return;
+    event.preventDefault();
+    quitAfterSave = true;
+    send(extras.get('camera'), { stopRecording:true });
+  });
   try {
     const saved = JSON.parse(await fs.readFile(settingsFile(), 'utf8'));
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) settings = saved;
   } catch {}
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     callback(permission === 'media' && extras.get('camera')?.webContents === contents &&
-      details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video');
+      details.mediaTypes?.length > 0 && details.mediaTypes.every(type => type === 'audio' || type === 'video'));
   });
   ipcMain.handle('softbox:initial', event => {
     const window = BrowserWindow.fromWebContents(event.sender);
@@ -310,7 +361,7 @@ app.whenReady().then(async () => {
     return id ? { id, color: displays.find(d => d.id === id)?.color } : null;
   });
   ipcMain.handle('softbox:action', handler);
-  control = makeWindow('control', { width: 1060, height: 590, minWidth: 660, minHeight: 540 });
+  control = makeWindow('control', { width: 1060, height: 660, minWidth: 660, minHeight: 610 });
   tray = new Tray(path.join(__dirname, 'ui', 'tray.png'));
   tray.setToolTip('大羽柔光灯');
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -320,6 +371,14 @@ app.whenReady().then(async () => {
   ]));
   tray.on('click', () => reveal());
   control.once('ready-to-show', () => control.show());
+  control.on('close', event => {
+    if (recording.busy) { event.preventDefault(); app.quit(); }
+  });
+  control.webContents.on('context-menu', (_, params) => {
+    if (params.isEditable) Menu.buildFromTemplate([
+      {role:'cut', label:'剪切'}, {role:'copy', label:'复制'}, {role:'paste', label:'粘贴'}, {role:'selectAll', label:'全选'}
+    ]).popup({window:control});
+  });
   control.on('closed', () => { control = undefined; app.quit(); });
   screen.on('display-added', refresh);
   screen.on('display-removed', refresh);

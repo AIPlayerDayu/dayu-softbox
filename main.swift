@@ -22,8 +22,8 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ))
         panel = NSWindow(contentViewController: view)
         panel.title = "大羽柔光灯"
-        panel.setContentSize(NSSize(width: 1060, height: 538))
-        panel.contentMinSize = NSSize(width: 650, height: 520)
+        panel.setContentSize(NSSize(width: 1060, height: 640))
+        panel.contentMinSize = NSSize(width: 650, height: 600)
         panel.isReleasedWhenClosed = false
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -63,7 +63,7 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func updateWindowLevels() {
         let full = !lighting.lit.isEmpty
         panel.level = full ? NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1) : .normal
-        camera.updatePlacement(near: panel, aboveLights: full)
+        camera.setLevel(aboveLights: full)
         teleprompter.setLevel(aboveLights: full)
     }
 
@@ -82,10 +82,15 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func hidePanel() {
-        camera.close()
         presentation.sheet = nil
         panel.orderOut(nil)
         lighting.activeSurface?.makeKey()
+    }
+
+    @objc private func closeKeyWindow() {
+        if camera.owns(NSApp.keyWindow) { camera.close() }
+        else if teleprompter.owns(NSApp.keyWindow) { teleprompter.hide() }
+        else { hidePanel() }
     }
 
     @objc private func toggleFullScreen() {
@@ -103,8 +108,7 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func toggleCamera() {
-        if camera.isOpen { camera.close() }
-        else { camera.open(near: panel, aboveLights: !lighting.lit.isEmpty) }
+        camera.open(near: panel, aboveLights: !lighting.lit.isEmpty)
     }
 
     @objc private func showContact() {
@@ -131,7 +135,7 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let appMenu = NSMenu()
         root.submenu = appMenu
         addItem("打开控制台", action: #selector(showPanel), to: appMenu, key: "0")
-        addItem("隐藏软件", action: #selector(hidePanel), to: appMenu, key: "w")
+        addItem("关闭当前窗口", action: #selector(closeKeyWindow), to: appMenu, key: "w")
         addItem("开启全屏柔光灯 / 退出全屏", action: #selector(toggleFullScreen), to: appMenu, key: "f")
         addItem("退出全屏", action: #selector(stopLighting), to: appMenu, key: ".")
         addItem("提词器", action: #selector(toggleTeleprompter), to: appMenu, key: "t")
@@ -139,6 +143,15 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         addItem("恢复背光", action: #selector(restoreBacklight), to: appMenu, key: "B")
         appMenu.addItem(.separator())
         addItem("退出大羽柔光灯", action: #selector(quit), to: appMenu, key: "q")
+        let editRoot = NSMenuItem()
+        main.addItem(editRoot)
+        let edit = NSMenu(title: "编辑")
+        editRoot.submenu = edit
+        for (title, action, key) in [("撤销", "undo:", "z"), ("重做", "redo:", "Z"),
+                                     ("剪切", "cut:", "x"), ("复制", "copy:", "c"),
+                                     ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] {
+            edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
+        }
         NSApp.mainMenu = main
 
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -159,8 +172,10 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(item)
     }
 
-    func windowDidMove(_ notification: Notification) {
-        camera.updatePlacement(near: panel, aboveLights: !lighting.lit.isEmpty)
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard camera.isBusy else { return .terminateNow }
+        camera.finishBeforeQuit { success in sender.reply(toApplicationShouldTerminate: success) }
+        return .terminateLater
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

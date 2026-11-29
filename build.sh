@@ -23,7 +23,7 @@ if [[ " ${architectures[*]} " == *" arm64 "* ]]; then
 fi
 
 cp "$source_dir/Info.plist" "$app/Contents/"
-cp "$source_dir/Softbox.icns" "$source_dir/dayu-contact.png" "$app/Contents/Resources/"
+cp "$source_dir/Softbox.icns" "$source_dir/dayu-contact.png" "$source_dir/portable/ui/"studio-*.jpg "$app/Contents/Resources/"
 binaries=()
 for architecture in "${architectures[@]}"; do
     xcrun swiftc -swift-version 5 -O -target "$architecture-apple-macosx15.0" \
