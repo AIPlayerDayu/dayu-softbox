@@ -52,3 +52,32 @@ textarea { flex:1; padding:16px; border:0; resize:none; color:inherit; backgroun
 video { flex:1; min-height:0; min-width:0; background:black; object-fit:contain; transform:scaleX(-1); }
 .camera-message { text-align:center; padding:10px; color:var(--muted); font-size:12px; }
 [hidden] { display:none!important; }
+.sheet { max-width:calc(100vw - 36px); margin:auto; padding:0; color:#f7f6f2; background:#202125; border:1px solid #404146; border-radius:13px; box-shadow:0 18px 48px #0008; }
+.sheet::backdrop { background:#0009; }
+.sheet header { padding:0 0 9px; background:transparent; }
+.sheet header h2 { font-size:19px; }
+.sheet .contact { width:min(585px,calc(100vw - 42px)); }
+.sheet .contact img { max-height:min(290px,52vh); }
+.prompt-editor { width:min(570px,calc(100vw - 42px)); padding:15px; }
+.editor-grid { display:grid; grid-template-columns:minmax(0,1fr) 150px; gap:12px; margin-top:12px; }
+.editor-grid textarea { width:100%; min-height:253px; max-height:52vh; padding:11px; border:1px solid #3b3c42; border-radius:7px; }
+.editor-tools { display:flex; flex-direction:column; gap:8px; font-size:11px; }
+.editor-tools .backlight { border:0; margin:0; padding:0; font-size:11px; }
+.editor-tools .tones { margin:0; gap:7px; }
+.editor-tools .wheel,.editor-tools .shade { width:112px; }
+.editor-tools .shade { width:14px; height:112px; }
+.editor-tools [data-size] { width:87px; vertical-align:middle; }
+:root:has(body[data-role=prompt]),body[data-role=prompt] { background:transparent; }
+.caption { position:relative; flex:1; display:flex; flex-direction:column; border:1px solid transparent; border-radius:8px; min-height:0; }
+.caption:hover { border-color:#ff692e; }
+.caption .reel { background:transparent; padding:8px 16px; scrollbar-width:none; outline:none; }
+.caption-drag,.caption-controls { opacity:0; transition:opacity 100ms; }
+.caption:hover .caption-drag,.caption:hover .caption-controls { opacity:1; }
+.caption-drag { height:15px; display:grid; place-items:center; flex-shrink:0; -webkit-app-region:drag; }
+.caption-drag i { width:29px; height:2px; background:var(--orange); border-radius:2px; }
+.caption-controls { display:flex; align-items:center; height:32px; gap:6px; padding:3px 6px; border-radius:0 0 7px 7px; background:#161619ed; font-size:11px; flex-shrink:0; }
+.caption-controls label { display:flex; align-items:center; flex:1; gap:7px; white-space:nowrap; }
+.caption-controls input { flex:1; width:70px; margin:0; }
+.caption-controls button { padding:2px 6px; }
+.caption-controls output { min-width:18px; text-align:right; }
+.caption-controls [data-resize] { cursor:nwse-resize; touch-action:none; }

@@ -22,7 +22,68 @@ if (role === 'control') {
   const container = $(root, '.displays');
   const rows = new Map();
   let topology = '';
-  for (const button of root.querySelectorAll('[data-action]')) button.onclick = () => request(button.dataset.action);
+  let currentState;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sheet';
+  dialog.setAttribute('aria-label', '设置');
+  root.append(dialog);
+  dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !dialog.open && currentState?.full) void request('escape');
+  });
+  for (const button of root.querySelectorAll('[data-action]')) {
+    button.onclick = () => {
+      if (button.dataset.action === 'contact') return showContact();
+      if (button.dataset.action === 'prompt') return showEditor();
+      return request(button.dataset.action);
+    };
+  }
+  function showContact() {
+    dialog.setAttribute('aria-label', '联系作者');
+    dialog.innerHTML = '<div class="contact"><header><h2>联系大羽</h2><i class="spacer"></i><button data-close aria-label="关闭">×</button></header><span class="muted">扫码添加微信或关注「大羽玩AI」公众号。</span><img src="dayu-contact.png" alt="添加大羽微信与关注大羽玩AI公众号的二维码"><nav><button data-link="website">个人网站 ↗</button><button data-link="bilibili">bilibili ↗</button><button data-link="github">GitHub ↗</button><button data-link="sound">大羽音效库 ↗</button><button data-link="studio">大羽创作台 ↗</button></nav></div>';
+    $(dialog,'[data-close]').onclick=()=>dialog.close();
+    for (const button of dialog.querySelectorAll('[data-link]')) button.onclick = () => request('link', button.dataset.link);
+    dialog.showModal();
+  }
+  function showEditor() {
+    dialog.setAttribute('aria-label', '提词器');
+    dialog.innerHTML = '<div class="prompt-editor"><header><h2>提词器</h2><i class="spacer"></i><button data-hide-text>收起文字</button><button data-close aria-label="关闭">×</button></header><div class="editor-grid"><textarea placeholder="粘贴或输入口播稿" aria-label="口播稿"></textarea><div class="editor-tools"><div class="backlight"><span>文字颜色</span><output></output></div><div class="tones"><div class="wheel"><i class="marker"></i></div><input class="shade" type="range" min="0" max="100" aria-label="文字色阶"></div><div class="row"><button data-color="#000000">黑色</button><button data-color="#FFFFFF">白色</button><button data-color="#FFD161">暖黄</button></div><label>字号 <input data-size type="range" min="22" max="72"></label><label><input data-mirror type="checkbox"> 镜像文字</label></div></div></div>';
+    const options = currentState?.settings.prompt || {};
+    const text=$(dialog,'textarea'), size=$(dialog,'[data-size]'), mirror=$(dialog,'[data-mirror]');
+    const wheel=$(dialog,'.wheel'), shade=$(dialog,'.shade'), marker=$(wheel,'.marker');
+    let color=options.color || '#000000', coord=toHSV(color);
+    text.value=options.text || ''; size.value=options.font || 38; mirror.checked=options.mirror === true;
+    function draw() {
+      marker.style.background=color;
+      marker.style.left=50+Math.cos(coord.h*Math.PI*2)*coord.s*46+'%';
+      marker.style.top=50+Math.sin(coord.h*Math.PI*2)*coord.s*46+'%';
+      shade.value=Math.round(coord.v*100);
+      $(dialog,'output').textContent=color;
+    }
+    function updateColor() {
+      color=hsv(coord.h,coord.s,coord.v); draw();
+      void request('save-prompt',{color});
+    }
+    function point(event) {
+      const box=wheel.getBoundingClientRect(), radius=box.width/2;
+      const x=event.clientX-box.left-radius, y=event.clientY-box.top-radius;
+      coord.h=(Math.atan2(y,x)/(2*Math.PI)+1)%1;
+      coord.s=Math.min(Math.hypot(x,y)/radius,1);
+      if (coord.v===0) coord.v=1;
+      updateColor();
+    }
+    wheel.onpointerdown=e=>{ wheel.setPointerCapture(e.pointerId); point(e); };
+    wheel.onpointermove=e=>{ if (wheel.hasPointerCapture(e.pointerId)) point(e); };
+    shade.oninput=()=>{ coord.v=Number(shade.value)/100; updateColor(); };
+    for (const b of dialog.querySelectorAll('[data-color]')) b.onclick=()=>{ coord=toHSV(b.dataset.color); updateColor(); };
+    text.oninput=()=>request('save-prompt',{text:text.value});
+    size.oninput=()=>request('save-prompt',{font:Number(size.value)});
+    mirror.onchange=()=>request('save-prompt',{mirror:mirror.checked});
+    $(dialog,'[data-close]').onclick=()=>dialog.close();
+    $(dialog,'[data-hide-text]').onclick=()=>request('hide-prompt');
+    draw(); dialog.showModal();
+    void request('show-prompt');
+  }
   function add(d) {
     const card = document.createElement('section');
     card.className = 'display';
@@ -85,6 +146,7 @@ if (role === 'control') {
     container.append(card);
   }
   subscribe(next => {
+    currentState = next;
     const signature = next.displays.map(d => d.id + ':' + d.name).join('|');
     if (topology !== signature) {
       topology = signature;
@@ -112,48 +174,58 @@ if (role === 'identifier') {
     root.children[1].textContent = data.name;
   });
 }
-if (role === 'contact') {
-  root.innerHTML = '<div class="contact"><h2>联系大羽</h2><span class="muted">扫码添加微信或关注「大羽玩AI」公众号。</span><img src="dayu-contact.png" alt="添加大羽微信与关注大羽玩AI公众号的二维码"><nav><button data-link="website">个人网站 ↗</button><button data-link="bilibili">bilibili ↗</button><button data-link="github">GitHub ↗</button><button data-link="sound">大羽音效库 ↗</button><button data-link="studio">大羽创作台 ↗</button></nav></div>';
-  for (const button of root.querySelectorAll('[data-link]')) button.onclick = () => request('link', button.dataset.link);
-}
 if (role === 'prompt') {
-  root.innerHTML = '<div class="controls"><button id="mode">进入提词</button><button id="play" hidden>播放</button><button id="rewind" hidden>回到开头</button><i class="spacer"></i><label><input id="mirror" type="checkbox"> 镜像</label></div><textarea placeholder="粘贴或输入口播稿" aria-label="口播稿"></textarea><div class="reel" tabindex="0" hidden></div><div class="controls"><label>速度 <input id="speed" type="range" min="10" max="140" value="42"></label><label>字号 <input id="font" type="range" min="22" max="72" value="38"></label></div>';
-  const text = $(root,'textarea'), reel = $(root,'.reel'), mode = $(root,'#mode'), play = $(root,'#play');
-  const rewind = $(root,'#rewind'), speed = $(root,'#speed'), font = $(root,'#font'), mirror = $(root,'#mirror');
-  let reading = false, running = false, position = 0, frame = 0;
-  function update() {
-    mode.disabled = !reading && !text.value.trim();
-    reel.textContent = text.value;
-    reel.style.fontSize = font.value + 'px';
-    reel.style.transform = mirror.checked ? 'scaleX(-1)' : '';
+  root.innerHTML = '<div class="caption"><div class="caption-drag" aria-label="拖动文字位置"><i></i></div><div class="reel" tabindex="0"></div><div class="caption-controls"><button data-play>播放</button><button data-rewind title="回车键回到开头">↤</button><label>速度 <input data-speed type="range" min="10" max="140" value="42"></label><output>42</output><button data-hide title="收起文字">×</button><button data-resize title="调整大小">⤡</button></div></div>';
+  const reel=$(root,'.reel'), play=$(root,'[data-play]'), rewind=$(root,'[data-rewind]');
+  const speed=$(root,'[data-speed]'), resize=$(root,'[data-resize]');
+  let running=false, position=0, frame=0;
+  function setRunning(value) {
+    running=value; play.textContent=value?'暂停':'播放'; frame=0;
   }
-  function save() {
-    update();
-    void request('save-prompt', {text:text.value,speed:Number(speed.value),font:Number(font.value),mirror:mirror.checked});
-  }
-  function setRunning(value) { running = value; play.textContent = value ? '暂停' : '播放'; frame = 0; }
-  mode.onclick = () => {
-    reading = !reading; setRunning(false); mode.textContent = reading ? '编辑稿件' : '进入提词';
-    reel.hidden = play.hidden = rewind.hidden = !reading; text.hidden = reading; update();
+  function restart() { setRunning(false); reel.scrollTop=position=0; }
+  function toggle() { if (!running) position=reel.scrollTop; setRunning(!running); }
+  play.onclick=toggle;
+  rewind.onclick=restart;
+  $(root,'[data-hide]').onclick=()=>request('hide-prompt');
+  speed.oninput=()=>{
+    $(root,'output').textContent=speed.value;
+    void request('save-prompt',{speed:Number(speed.value)});
   };
-  play.onclick = () => { if (!running) position = reel.scrollTop; setRunning(!running); };
-  rewind.onclick = () => { setRunning(false); reel.scrollTop = position = 0; };
-  document.addEventListener('keydown', e => { if (reading && e.code === 'Space' && e.target === reel) { e.preventDefault(); play.click(); } });
-  for (const el of [text,speed,font,mirror]) el.oninput = save;
+  let drag;
+  resize.onpointerdown=e=>{
+    resize.setPointerCapture(e.pointerId);
+    drag={x:e.screenX,y:e.screenY,width:window.innerWidth,height:window.innerHeight};
+  };
+  resize.onpointermove=e=>{
+    if (!drag || !resize.hasPointerCapture(e.pointerId)) return;
+    void request('resize-prompt',{width:drag.width+e.screenX-drag.x,height:drag.height+e.screenY-drag.y});
+  };
+  document.addEventListener('keydown', e=>{
+    if (e.repeat || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (e.code === 'Space') { e.preventDefault(); toggle(); }
+    if (['Enter','NumpadEnter'].includes(e.code)) { e.preventDefault(); restart(); }
+  });
   function tick(time) {
     if (running) {
-      if (frame) position += Math.min(time - frame, 100) * Number(speed.value) / 1000;
-      frame = time;
-      reel.scrollTop = position;
-      if (position >= reel.scrollHeight - reel.clientHeight) setRunning(false);
+      if (frame) position+=Math.min(time-frame,100)*Number(speed.value)/1000;
+      frame=time;
+      reel.scrollTop=position;
+      if (position>=reel.scrollHeight-reel.clientHeight) setRunning(false);
     }
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
-  window.softbox.initial().then(data => {
-    const initial = data?.settings?.prompt;
-    if (initial) { text.value = initial.text; speed.value = initial.speed; font.value = initial.font; mirror.checked = initial.mirror; }
-    update();
+  subscribe(data=>{
+    if (data.promptCommand==='play') toggle();
+    if (data.promptCommand==='restart') restart();
+    const model=data.settings?.prompt;
+    if (!model) return;
+    if (reel.textContent!==model.text) { reel.textContent=model.text; restart(); }
+    reel.style.color=model.color || '#000000';
+    reel.style.fontSize=(model.font || 38)+'px';
+    reel.style.transform=model.mirror?'scaleX(-1)':'';
+    if (!speed.matches(':active')) speed.value=model.speed || 42;
+    $(root,'output').textContent=speed.value;
   });
 }
 if (role === 'camera') {

@@ -21,6 +21,8 @@ private typealias Theme = SoftboxTheme
 struct ControlView: View {
     @ObservedObject var lighting: Lighting
     @ObservedObject var camera: CameraPreview
+    @ObservedObject var presentation: ControlPresentation
+    @ObservedObject var prompter: Prompter
     let toggleFullScreen: () -> Void
     let hidePanel: () -> Void
     let toggleCamera: () -> Void
@@ -36,6 +38,44 @@ struct ControlView: View {
             stage
             Rectangle().fill(Theme.line).frame(height: 1)
             footer
+        }
+        .allowsHitTesting(presentation.sheet == nil)
+        .accessibilityHidden(presentation.sheet != nil)
+        .overlay {
+            if let sheet = presentation.sheet {
+                ZStack {
+                    Color.black.opacity(0.55).contentShape(Rectangle())
+                        .onTapGesture { presentation.sheet = nil }
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            if sheet == .prompter {
+                                Text("提词器").font(.system(size: 18, weight: .semibold))
+                            }
+                            Spacer()
+                            if sheet == .prompter && prompter.isVisible {
+                                Button("收起文字") { prompter.hide() }
+                                    .buttonStyle(DeskButton(kind: .quiet))
+                            }
+                            Button { presentation.sheet = nil } label: {
+                                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+                                    .frame(width: 26, height: 26)
+                                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+                            }
+                            .buttonStyle(.plain).accessibilityLabel("关闭")
+                        }
+                        if sheet == .contact {
+                            ContactAuthorView().frame(width: 565, height: 362)
+                        } else {
+                            PrompterEditor(model: prompter)
+                        }
+                    }
+                    .padding(16)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 13))
+                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Theme.line))
+                    .shadow(color: .black.opacity(0.45), radius: 24, y: 12)
+                }
+            }
         }
         .frame(minWidth: 650, minHeight: 520)
         .foregroundStyle(Theme.text)
@@ -385,7 +425,7 @@ struct WheelColor {
     }
 }
 
-private struct ColorWheel: View {
+struct ColorWheel: View {
     let color: LightSettings
     let diameter: CGFloat
     let select: (LightSettings) -> Void

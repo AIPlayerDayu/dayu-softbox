@@ -4,8 +4,8 @@ import SwiftUI
 final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let lighting = Lighting()
     private let camera = CameraPreview()
-    private let contact = AuxiliaryPanel()
-    private let teleprompter = AuxiliaryPanel()
+    private let presentation = ControlPresentation()
+    private let teleprompter = Prompter()
     private var panel: NSWindow!
     private var statusItem: NSStatusItem?
     private var eventMonitor: Any?
@@ -13,7 +13,7 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureMenus()
         let view = NSHostingController(rootView: ControlView(
-            lighting: lighting, camera: camera,
+            lighting: lighting, camera: camera, presentation: presentation, prompter: teleprompter,
             toggleFullScreen: { [weak self] in self?.toggleFullScreen() },
             hidePanel: { [weak self] in self?.hidePanel() },
             toggleCamera: { [weak self] in self?.toggleCamera() },
@@ -38,12 +38,22 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(refreshScreens),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, !self.lighting.lit.isEmpty, event.keyCode == 53,
-                  event.window === self.panel || event.window is LightSurface ||
-                    self.camera.owns(event.window) || self.teleprompter.owns(event.window) ||
-                    self.contact.owns(event.window) || event.window == nil else { return event }
-            self.stopLighting()
-            return nil
+            guard let self else { return event }
+            if event.keyCode == 53 {
+                if self.presentation.sheet != nil, event.window === self.panel {
+                    self.presentation.sheet = nil
+                    return nil
+                }
+                if !self.lighting.lit.isEmpty {
+                    self.stopLighting()
+                    return nil
+                }
+            }
+            let canControlPrompt = self.teleprompter.owns(event.window) || event.window is LightSurface ||
+                (event.window === self.panel && self.presentation.sheet == nil &&
+                 !(self.panel.firstResponder is NSTextView))
+            if canControlPrompt && self.teleprompter.handle(event) { return nil }
+            return event
         }
         showPanel()
     }
@@ -54,7 +64,6 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let full = !lighting.lit.isEmpty
         panel.level = full ? NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1) : .normal
         camera.updatePlacement(near: panel, aboveLights: full)
-        contact.setLevel(aboveLights: full)
         teleprompter.setLevel(aboveLights: full)
     }
 
@@ -74,7 +83,7 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func hidePanel() {
         camera.close()
-        contact.close()
+        presentation.sheet = nil
         panel.orderOut(nil)
         lighting.activeSurface?.makeKey()
     }
@@ -99,16 +108,15 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func showContact() {
-        contact.show(ContactAuthorView(), title: "联系作者", size: NSSize(width: 640, height: 455),
-                     near: panel, aboveLights: !lighting.lit.isEmpty)
+        presentation.sheet = .contact
     }
 
     @objc private func toggleTeleprompter() {
-        if teleprompter.isOpen {
-            teleprompter.close()
+        if presentation.sheet == .prompter {
+            presentation.sheet = nil
         } else {
-            teleprompter.show(TeleprompterView(), title: "提词器", size: NSSize(width: 570, height: 350),
-                             near: panel, aboveLights: !lighting.lit.isEmpty, nearCamera: true)
+            presentation.sheet = .prompter
+            teleprompter.show(near: panel, aboveLights: !lighting.lit.isEmpty)
         }
     }
 
@@ -167,8 +175,7 @@ final class SoftboxApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         camera.close()
-        teleprompter.close()
-        contact.close()
+        teleprompter.hide()
         lighting.onLightingChange = nil
         lighting.stop()
         if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }

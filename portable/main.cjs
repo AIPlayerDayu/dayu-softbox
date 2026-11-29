@@ -20,6 +20,7 @@ const extras = new Map();
 const lamps = new Map();
 let displays = [];
 let full = false;
+let promptRequested = false;
 let settings = {};
 let blocker;
 let saveTimer;
@@ -62,9 +63,18 @@ function makeWindow(role, options = {}) {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('before-input-event', (event, input) => {
-    if (input.type === 'keyDown' && input.key === 'Escape' && full) {
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'Escape' && full && role !== 'control') {
       event.preventDefault();
       stopLights();
+    }
+    if (role === 'lamp' && !input.isAutoRepeat && !input.control && !input.shift && !input.meta && !input.alt &&
+        ['Space','Enter','NumpadEnter'].includes(input.code)) {
+      const prompter = extras.get('prompt');
+      if (prompter) {
+        event.preventDefault();
+        send(prompter, { promptCommand: input.code === 'Space' ? 'play' : 'restart' });
+      }
     }
   });
   window.loadFile(path.join(__dirname, 'ui', 'index.html'), { query: { role } });
@@ -100,16 +110,26 @@ function extra(role, width, height) {
   if (extras.has(role)) return closeExtra(role);
   const info = screen.getDisplayMatching(control.getBounds()).workArea;
   const window = makeWindow(role, {
-    width, height, minWidth: 320, minHeight: 230,
+    width, height, minWidth: role === 'prompt' ? 280 : 320, minHeight: role === 'prompt' ? 115 : 230,
     x: info.x + Math.max(10, Math.round((info.width - width) / 2)),
     y: info.y + (role === 'prompt' ? 15 : 55),
-    title: { contact: '联系作者', camera: '预览光影效果', prompt: '提词器' }[role]
+    title: role === 'prompt' ? '提词文字' : '预览光影效果',
+    ...(role === 'prompt' ? { frame:false, transparent:true, hasShadow:false, skipTaskbar:true,
+      resizable:false, backgroundColor:'#00000000' } : {})
   });
   extras.set(role, window);
   window.on('closed', () => { extras.delete(role); broadcast(); });
   setLevels();
-  window.once('ready-to-show', () => window.show());
+  window.once('ready-to-show', () => role === 'prompt' ? window.showInactive() : window.show());
   broadcast();
+}
+
+function updatePrompt() {
+  if (promptRequested && settings.prompt?.text?.trim()) {
+    if (!extras.has('prompt')) extra('prompt', 540, 230);
+  } else {
+    closeExtra('prompt');
+  }
 }
 
 function ensureLamps() {
@@ -210,18 +230,34 @@ function handler(event, command, input) {
     reveal(displays.find(d => d.id === lamp[0]));
     return;
   }
-  if (command === 'link' && owner === extras.get('contact') && Object.hasOwn(links, input)) {
+  if (command === 'link' && owner === control && Object.hasOwn(links, input)) {
     void shell.openExternal(links[input]);
     return;
   }
-  if (command === 'save-prompt' && owner === extras.get('prompt') && input && typeof input.text === 'string') {
-    settings.prompt = {
-      text: input.text.slice(0, 200_000),
-      speed: Math.max(10, Math.min(140, Number(input.speed) || 42)),
-      font: Math.max(22, Math.min(72, Number(input.font) || 38)),
-      mirror: input.mirror === true
-    };
+  const prompt = extras.get('prompt');
+  if (command === 'save-prompt' && input && (owner === control || owner === prompt)) {
+    const value = (settings.prompt ??= { text:'', speed:42, font:38, color:'#000000', mirror:false });
+    if (owner === control && typeof input.text === 'string') value.text = input.text.slice(0, 200_000);
+    if (Number.isFinite(input.speed)) value.speed = Math.max(10, Math.min(140, input.speed));
+    if (owner === control && Number.isFinite(input.font)) value.font = Math.max(22, Math.min(72, input.font));
+    if (owner === control && /^#[0-9a-f]{6}$/i.test(input.color)) value.color = input.color;
+    if (owner === control && typeof input.mirror === 'boolean') value.mirror = input.mirror;
     persist();
+    updatePrompt();
+    broadcast();
+    return;
+  }
+  if (command === 'hide-prompt' && (owner === control || owner === prompt)) {
+    promptRequested = false;
+    updatePrompt();
+    return;
+  }
+  if (command === 'resize-prompt' && prompt && owner === prompt && input &&
+      Number.isFinite(input.width) && Number.isFinite(input.height)) {
+    const current = prompt.getBounds();
+    prompt.setBounds({ x:current.x, y:current.y,
+      width:Math.round(Math.min(1600, Math.max(280,input.width))),
+      height:Math.round(Math.min(1000, Math.max(115,input.height))) });
     return;
   }
   if (!control || owner !== control) return;
@@ -242,14 +278,14 @@ function handler(event, command, input) {
     else if (displays.some(d => d.enabled)) { full = true; ensureLamps(); reveal(); }
   }
   if (command === 'hide') {
-    closeExtra('camera'); closeExtra('contact');
+    closeExtra('camera');
     control.hide();
     lamps.values().next().value?.focus();
   }
   if (command === 'identify') identify();
-  if (command === 'contact') extra('contact', 655, 450);
+  if (command === 'escape' && full) stopLights();
   if (command === 'camera') extra('camera', 380, 305);
-  if (command === 'prompt') extra('prompt', 560, 380);
+  if (command === 'show-prompt') { promptRequested = true; updatePrompt(); }
 }
 
 app.whenReady().then(async () => {
